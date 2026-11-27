@@ -1,0 +1,9 @@
+{
+  "name": "Stealth Heist • 60 Chapters",
+  "short_name": "Stealth Heist",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#0D1321",
+  "theme_color": "#0D1321",
+  "description": "100% offline-first pure-code 3D stealth-heist game with 60 chapters and 1,200 levels."
+}
