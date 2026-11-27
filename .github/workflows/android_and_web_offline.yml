@@ -1,0 +1,60 @@
+name: Pure-Code Offline Android & Web CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  rust-simulation-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Rust native_core unit and release tests
+        working-directory: native_core
+        run: cargo test --release
+
+  flutter-test-and-web:
+    needs: rust-simulation-core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Install packages, analyze, test, and build offline Web bundle
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build web --release
+      - name: Upload Web offline artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stealth-heist-web-offline
+          path: build/web
+
+  flutter-android-apk:
+    needs: rust-simulation-core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build Android release APK
+        run: |
+          flutter pub get
+          flutter build apk --release
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stealth-heist-android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
