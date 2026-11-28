@@ -1,286 +1,169 @@
-use crate::ai::step_max_npc;
-use crate::levels::generate_level;
+use crate::ai::update_max_guard;
+use crate::math_no_std::{atan2_f32, sqrt_f32};
 use crate::types::{
-    DisguiseType, GadgetKind, LevelConfig, NoiseRipple, OutcomeStatus, PlayerState, Vec2,
-    MAX_GADGETS_PER_LEVEL, MAX_GUARDS_PER_LEVEL, MAX_LOOT_PER_LEVEL, MAX_NOISE_RIPPLES,
+    GuardNode, HeistOutcome, LootItem, NoiseRipple, PlayerState, Point2, MAX_GADGETS_PER_LEVEL,
+    MAX_GUARDS_PER_LEVEL, MAX_LOOT_PER_LEVEL, MAX_NOISE_RIPPLES,
 };
 
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct HeistEngine {
-    pub config: LevelConfig,
+pub struct HeistSimulation {
+    pub chapter: u8,
+    pub level: u8,
+    pub bag_capacity: u8,
+    pub bagged_count: u8,
+    pub total_loot_value: u32,
+    pub extraction_pos: Point2,
+    pub extraction_radius: f32,
+    pub outcome: HeistOutcome,
     pub player: PlayerState,
+    pub guards: [GuardNode; MAX_GUARDS_PER_LEVEL],
+    pub loot: [LootItem; MAX_LOOT_PER_LEVEL],
     pub ripples: [NoiseRipple; MAX_NOISE_RIPPLES],
-    pub alarm_active: bool,
-    pub outcome: OutcomeStatus,
-    pub elapsed_sec: f32,
+    pub unlocked_gadgets: [bool; MAX_GADGETS_PER_LEVEL],
 }
 
-impl HeistEngine {
-    pub fn from_level(chapter: usize, level: usize) -> Self {
-        let cfg = generate_level(chapter, level);
-        let mut player = PlayerState::new(cfg.bag_capacity);
-        player.gadget_charges = cfg.initial_gadgets;
-        player.pos = Vec2::new(2.0, 2.0);
+impl HeistSimulation {
+    pub const fn new() -> Self {
         Self {
-            config: cfg,
-            player,
+            chapter: 1,
+            level: 1,
+            bag_capacity: 8,
+            bagged_count: 0,
+            total_loot_value: 0,
+            extraction_pos: Point2::new(22.0_f32, 22.0_f32),
+            extraction_radius: 2.5_f32,
+            outcome: HeistOutcome::InProgress,
+            player: PlayerState {
+                pos: Point2::new(2.0_f32, 2.0_f32),
+                facing_angle: 0.0_f32,
+                disguise_id: 0,
+                in_hiding_spot: false,
+                light_exposure: 0.5_f32,
+            },
+            guards: [GuardNode::empty(); MAX_GUARDS_PER_LEVEL],
+            loot: [LootItem::empty(); MAX_LOOT_PER_LEVEL],
             ripples: [NoiseRipple::empty(); MAX_NOISE_RIPPLES],
-            alarm_active: false,
-            outcome: OutcomeStatus::InProgress,
-            elapsed_sec: 0.0,
+            unlocked_gadgets: [false; MAX_GADGETS_PER_LEVEL],
         }
     }
 
-    pub fn retry_level(&mut self) {
-        *self = Self::from_level(self.config.chapter, self.config.level);
+    pub fn load_state(&mut self, state: HeistSimulation) {
+        *self = state;
     }
 
-    fn emit_noise(&mut self, pos: Vec2, radius: f32, intensity: f32, ttl: f32) {
+    pub fn emit_noise(&mut self, pos: Point2, radius: f32) {
         for r in self.ripples.iter_mut() {
-            if !r.active || r.ttl <= 0.0 {
+            if !r.active {
                 *r = NoiseRipple {
                     active: true,
                     pos,
                     radius,
-                    intensity,
-                    ttl,
+                    ttl: 1.2_f32,
                 };
                 return;
             }
         }
-        // Overwrite oldest/shortest ripple if full
-        let mut min_idx = 0;
-        for i in 1..MAX_NOISE_RIPPLES {
-            if self.ripples[i].ttl < self.ripples[min_idx].ttl {
-                min_idx = i;
-            }
-        }
-        self.ripples[min_idx] = NoiseRipple {
-            active: true,
-            pos,
-            radius,
-            intensity,
-            ttl,
-        };
     }
 
-    pub fn set_movement_input(
-        &mut self,
-        move_x: f32,
-        move_y: f32,
-        sneaking: bool,
-        sprinting: bool,
-        in_bright_light: bool,
-        in_restricted_zone: bool,
-        hidden_in_cover: bool,
-    ) {
-        if self.outcome != OutcomeStatus::InProgress {
+    pub fn bag_nearby_loot(&mut self, pickup_radius: f32) -> u8 {
+        let mut picked = 0_u8;
+        for item in self.loot.iter_mut() {
+            if item.active
+                && !item.in_bag
+                && !item.extracted
+                && self.bagged_count < self.bag_capacity
+                && self.player.pos.distance_to(item.pos) <= pickup_radius
+            {
+                item.in_bag = true;
+                self.bagged_count += 1;
+                self.total_loot_value += item.value;
+                picked += 1;
+            }
+        }
+        picked
+    }
+
+    pub fn use_gadget(&mut self, gadget_id: u8) -> bool {
+        let idx = gadget_id as usize;
+        if idx >= MAX_GADGETS_PER_LEVEL || !self.unlocked_gadgets[idx] {
+            return false;
+        }
+        if gadget_id == 0 {
+            self.emit_noise(
+                Point2::new(self.player.pos.x + 3.0_f32, self.player.pos.y),
+                7.5_f32,
+            );
+        } else if gadget_id >= 6 {
+            self.player.disguise_id = gadget_id - 5;
+        }
+        true
+    }
+
+    pub fn step(&mut self, move_x: f32, move_y: f32, dt: f32) {
+        if self.outcome != HeistOutcome::InProgress {
             return;
         }
-        let mx = if move_x.is_finite() { move_x.clamp(-1.0, 1.0) } else { 0.0 };
-        let my = if move_y.is_finite() { move_y.clamp(-1.0, 1.0) } else { 0.0 };
-        let mag = (mx * mx + my * my).sqrt();
-        if mag > 0.001 {
+        let safe_dt = if dt.is_finite() {
+            dt.clamp(0.0_f32, 0.1_f32)
+        } else {
+            0.0_f32
+        };
+        if safe_dt <= 0.0_f32 {
+            return;
+        }
+
+        let mx = if move_x.is_finite() {
+            move_x.clamp(-1.0_f32, 1.0_f32)
+        } else {
+            0.0_f32
+        };
+        let my = if move_y.is_finite() {
+            move_y.clamp(-1.0_f32, 1.0_f32)
+        } else {
+            0.0_f32
+        };
+
+        let mag = sqrt_f32(mx * mx + my * my);
+        if mag > 0.001_f32 {
             let nx = mx / mag;
             let ny = my / mag;
-            self.player.facing_angle = ny.atan2(nx);
-        }
-        self.player.sneaking = sneaking && !sprinting;
-        self.player.sprinting = sprinting;
-        self.player.in_bright_light = in_bright_light;
-        self.player.in_restricted_zone = in_restricted_zone;
-        self.player.hidden_in_cover = hidden_in_cover;
-    }
-
-    pub fn use_gadget(&mut self, kind: GadgetKind) -> bool {
-        if self.outcome != OutcomeStatus::InProgress {
-            return false;
-        }
-        let idx = kind as usize;
-        if idx >= MAX_GADGETS_PER_LEVEL || self.player.gadget_charges[idx] == 0 {
-            return false;
-        }
-        self.player.gadget_charges[idx] = self.player.gadget_charges[idx].saturating_sub(1);
-
-        match kind {
-            GadgetKind::Noisemaker => {
-                self.emit_noise(self.player.pos, 16.0, 1.4, 2.5);
-            }
-            GadgetKind::LockPick => {
-                self.emit_noise(self.player.pos, 4.5, 0.4, 0.8);
-            }
-            GadgetKind::StealthAid => {
-                self.player.stealth_aid_timer = 10.0;
-            }
-            GadgetKind::Donut => {
-                self.emit_noise(self.player.pos, 11.0, 1.0, 3.0);
-            }
-            GadgetKind::EnergyDrink => {
-                self.player.speed_boost_timer = 8.0;
-            }
-            GadgetKind::TeleportMine => {
-                if !self.player.teleport_mine_active {
-                    self.player.teleport_mine_active = true;
-                    self.player.teleport_mine_pos = self.player.pos;
-                } else {
-                    let dest = self.player.teleport_mine_pos;
-                    self.player.pos = dest;
-                    self.player.teleport_mine_active = false;
-                    self.emit_noise(dest, 5.0, 0.5, 0.8);
-                }
-            }
-            GadgetKind::DisguiseStaff => {
-                self.player.disguise = DisguiseType::Staff;
-                self.player.disguise_timer = 18.0;
-            }
-            GadgetKind::DisguiseGuard => {
-                self.player.disguise = DisguiseType::Guard;
-                self.player.disguise_timer = 18.0;
-            }
-            GadgetKind::DisguiseTech => {
-                self.player.disguise = DisguiseType::Tech;
-                self.player.disguise_timer = 18.0;
-            }
-        }
-        true
-    }
-
-    pub fn try_bag_nearby_loot(&mut self, pickup_radius: f32) -> usize {
-        if self.outcome != OutcomeStatus::InProgress {
-            return 0;
-        }
-        let r_sq = pickup_radius.max(0.5) * pickup_radius.max(0.5);
-        let mut newly_bagged = 0;
-
-        for i in 0..self.config.loot_count {
-            if self.player.bagged_count >= self.player.bag_capacity {
-                break;
-            }
-            let item = &mut self.config.loot[i];
-            if !item.in_bag && !item.extracted && item.pos.dist_sq(self.player.pos) <= r_sq {
-                item.in_bag = true;
-                self.player.bagged_count = self.player.bagged_count.saturating_add(1);
-                self.player.total_loot_value =
-                    self.player.total_loot_value.saturating_add(item.value);
-                newly_bagged += 1;
-            }
+            self.player.facing_angle = atan2_f32(ny, nx);
+            self.player.pos.x = (self.player.pos.x + nx * 6.0_f32 * safe_dt).clamp(0.5_f32, 29.5_f32);
+            self.player.pos.y = (self.player.pos.y + ny * 6.0_f32 * safe_dt).clamp(0.5_f32, 29.5_f32);
+            self.emit_noise(self.player.pos, 2.8_f32);
         }
 
-        if newly_bagged > 0 {
-            self.emit_noise(self.player.pos, 3.0, 0.35, 0.6);
-        }
-        newly_bagged
-    }
+        self.bag_nearby_loot(2.0_f32);
 
-    pub fn has_all_required_loot(&self) -> bool {
-        for i in 0..self.config.loot_count {
-            let item = &self.config.loot[i];
-            if item.required_for_extraction && !item.in_bag && !item.extracted {
-                return false;
-            }
-        }
-        true
-    }
-
-    pub fn step(&mut self, move_x: f32, move_y: f32, dt: f32) -> OutcomeStatus {
-        let dt = if dt.is_finite() { dt.clamp(0.0, 0.1) } else { 0.0 };
-        if self.outcome != OutcomeStatus::InProgress || dt <= 0.0 {
-            return self.outcome;
-        }
-
-        self.elapsed_sec += dt;
-
-        // Tick player timers
-        if self.player.disguise_timer > 0.0 {
-            self.player.disguise_timer = (self.player.disguise_timer - dt).max(0.0);
-            if self.player.disguise_timer == 0.0 {
-                self.player.disguise = DisguiseType::None;
-            }
-        }
-        if self.player.stealth_aid_timer > 0.0 {
-            self.player.stealth_aid_timer = (self.player.stealth_aid_timer - dt).max(0.0);
-        }
-        if self.player.speed_boost_timer > 0.0 {
-            self.player.speed_boost_timer = (self.player.speed_boost_timer - dt).max(0.0);
-        }
-
-        // Move player inside bounded 30x30 arena
-        let mx = if move_x.is_finite() { move_x.clamp(-1.0, 1.0) } else { 0.0 };
-        let my = if move_y.is_finite() { move_y.clamp(-1.0, 1.0) } else { 0.0 };
-        let mag = (mx * mx + my * my).sqrt();
-        if mag > 0.001 {
-            let nx = mx / mag;
-            let ny = my / mag;
-            self.player.facing_angle = ny.atan2(nx);
-
-            let mut speed = 6.2_f32;
-            if self.player.sneaking {
-                speed *= 0.58;
-            } else if self.player.sprinting {
-                speed *= 1.38;
-            }
-            if self.player.speed_boost_timer > 0.0 {
-                speed *= 1.25;
-            }
-
-            let next_x = (self.player.pos.x + nx * speed * dt).clamp(0.5, 29.5);
-            let next_y = (self.player.pos.y + ny * speed * dt).clamp(0.5, 29.5);
-            self.player.pos = Vec2::new(next_x, next_y);
-
-            if self.player.sprinting {
-                self.emit_noise(self.player.pos, 9.0, 0.85, 0.9);
-            } else if !self.player.sneaking {
-                self.emit_noise(self.player.pos, 4.0, 0.35, 0.5);
-            }
-        }
-
-        // Tick noise ripples
         for r in self.ripples.iter_mut() {
             if r.active {
-                r.ttl -= dt;
-                if r.ttl <= 0.0 {
-                    *r = NoiseRipple::empty();
+                r.ttl -= safe_dt;
+                if r.ttl <= 0.0_f32 {
+                    r.active = false;
                 }
             }
         }
 
-        // Step MAX NPCs
-        let mut caught = false;
-        let g_count = self.config.guard_count.min(MAX_GUARDS_PER_LEVEL);
-        for g_idx in 0..g_count {
-            step_max_npc(
-                &mut self.config.guards[g_idx],
-                &self.player,
-                &self.ripples,
-                dt,
-                &mut self.alarm_active,
-                &mut caught,
-            );
+        for g in self.guards.iter_mut() {
+            if update_max_guard(g, &self.player, &self.ripples, safe_dt) {
+                self.outcome = HeistOutcome::CaughtByNpc;
+                return;
+            }
         }
 
-        if caught {
-            self.outcome = OutcomeStatus::CaughtByNpc;
-            return self.outcome;
-        }
+        let in_extract = self.player.pos.distance_to(self.extraction_pos) <= self.extraction_radius;
+        let all_required_bagged = self.loot.iter().all(|item| {
+            !item.active || !item.required_for_extraction || item.in_bag || item.extracted
+        });
 
-        // Extraction zone check
-        let in_extract =
-            self.player.pos.dist(self.config.extraction_pos) <= self.config.extraction_radius;
-        self.player.in_extraction_zone = in_extract;
-
-        if in_extract && self.has_all_required_loot() {
-            for i in 0..self.config.loot_count {
-                if self.config.loot[i].in_bag {
-                    self.config.loot[i].in_bag = false;
-                    self.config.loot[i].extracted = true;
+        if in_extract && all_required_bagged {
+            for item in self.loot.iter_mut() {
+                if item.active && item.in_bag {
+                    item.in_bag = false;
+                    item.extracted = true;
                 }
             }
-            self.player.bagged_count = 0;
-            self.outcome = OutcomeStatus::LevelComplete;
-            return self.outcome;
+            self.bagged_count = 0;
+            self.outcome = HeistOutcome::LevelComplete;
         }
-
-        self.outcome = OutcomeStatus::InProgress;
-        self.outcome
     }
 }
