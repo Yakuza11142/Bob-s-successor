@@ -7,6 +7,7 @@ import 'editor/custom_level_builder.dart';
 import 'scene_3d/camera_rig.dart';
 import 'scene_3d/scene_renderer.dart';
 import 'settings/settings_store.dart';
+import 'ui/face_to_face_stage.dart';
 import 'ui/heist_hud.dart';
 import 'ui/heist_screens.dart';
 
@@ -115,7 +116,9 @@ class _HeistLiveGameScreenState extends State<HeistLiveGameScreen>
     final prevBagged = _campaign.currentLevel.baggedCount;
     final prevOutcome = _campaign.currentLevel.outcome;
 
-    if (!_previewMode && !_faceToFaceMode && prevOutcome == HeistOutcome.inProgress) {
+    if (!_previewMode &&
+        !_faceToFaceMode &&
+        prevOutcome == HeistOutcome.inProgress) {
       _campaign.stepSimulation(
         moveX: _moveX * _settings.stickSensitivity,
         moveY: _moveY * _settings.stickSensitivity,
@@ -226,24 +229,24 @@ class _HeistLiveGameScreenState extends State<HeistLiveGameScreen>
     );
   }
 
-  Future<void> _openEditorDialog() async {
-    final created = _editorBuilder.createAndSanitizeCustomLevel(
-      id: 'custom_${_editorBuilder.levels.length + 1}',
-      title: 'Custom Heist ${_editorBuilder.levels.length + 1}',
-      chapter: _campaign.currentChapter,
-      level: _campaign.currentLevelNumber,
-      theme: _campaign.currentLevel.chapterTheme,
-      languageCode: _settings.languageCode,
-      leadPartner: 'Nickie Heisst',
-      includeProfessorVane: true,
-    );
-    await _settingsStore.saveCustomLevelsRaw(_editorBuilder.exportJson());
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Sanitized & saved "${created.levelTitle}" offline (Bag ${created.bagCapacity} / Loot${created.lootItems.length}).',
-        ),
+  Future<void> _openEditorSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => CustomLevelEditorSheet(
+        builder: _editorBuilder,
+        languageCode: _settings.languageCode,
+        onLevelCreated: (created) async {
+          await _settingsStore.saveCustomLevelsRaw(_editorBuilder.exportJson());
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Saved "${created.levelTitle}" offline (Bag ${created.bagCapacity} / Loot ${created.lootItems.length}).',
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -278,19 +281,33 @@ class _HeistLiveGameScreenState extends State<HeistLiveGameScreen>
             onRetry: _retryLevel,
             onOpenChapters: _openChaptersSheet,
             onOpenSettings: _openSettingsScreen,
-            onOpenEditor: _openEditorDialog,
+            onOpenEditor: _openEditorSheet,
             onUseGadget: _usePrimaryGadget,
           ),
-          if (_faceToFaceMode || _previewMode)
+          if (_faceToFaceMode)
+            FaceToFaceBriefingStage(
+              snapshot: snapshot,
+              onReplayVoice: () => _voiceEngine.speakBriefing(
+                briefing: snapshot.preMissionLine,
+                voiceEnabled: _settings.voiceEnabled,
+                voiceVolume: _settings.voiceVolume,
+                speechRate: _settings.speechRate,
+                speechPitch: _settings.speechPitch,
+              ),
+              onStartMission: () {
+                setState(() {
+                  _faceToFaceMode = false;
+                  _previewMode = false;
+                });
+              },
+            ),
+          if (!_faceToFaceMode && _previewMode)
             Positioned(
               bottom: 16,
               left: 16,
               child: ElevatedButton.icon(
                 onPressed: () {
-                  setState(() {
-                    _faceToFaceMode = false;
-                    _previewMode = false;
-                  });
+                  setState(() => _previewMode = false);
                 },
                 icon: const Icon(Icons.play_arrow),
                 label: const Text('Start Heist'),
@@ -330,41 +347,46 @@ class _HeistLiveGameScreenState extends State<HeistLiveGameScreen>
               ),
             ),
           if (snapshot.isComplete)
-            Positioned.fill(
-              child: Container(
-                color: Colors.black.withValues(alpha: 0.72),
-                child: Center(
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${snapshot.levelTitle} Complete!',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          Text('Loot Extracted: \$${snapshot.totalLootValue}'),
-                          const SizedBox(height: 14),
-                          FilledButton(
-                            onPressed: () {
-                              if (!_campaign.advanceToNextLevel()) {
-                                _selectChapterLevel(1, 1);
-                              } else {
-                                setState(() {
-                                  _faceToFaceMode = true;
-                                  _previewMode = true;
-                                });
-                              }
-                            },
-                            child: const Text('Next Level'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+            CompletionOverlayCard(
+              snapshot: snapshot,
+              onRetryLevel: _retryLevel,
+              onNextLevel: () {
+                if (!_campaign.advanceToNextLevel()) {
+                  _selectChapterLevel(1, 1);
+                } else {
+                  setState(() {
+                    _faceToFaceMode = true;
+                    _previewMode = true;
+                  });
+                }
+              },
             ),
-        
+        ],
+      ),
+    );
+  }
+}
+
+class _MoveButton extends StatelessWidget {
+  final IconData icon;
+  final ValueChanged<bool> onHold;
+
+  const _MoveButton({
+    required this.icon,
+    required this.onHold,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onPanDown: (_) => onHold(true),
+      onPanEnd: (_) => onHold(false),
+      onPanCancel: () => onHold(false),
+      child: CircleAvatar(
+        radius: 22,
+        backgroundColor: Colors.black.withValues(alpha: 0.65),
+        child: Icon(icon, color: Colors.white),
+      ),
+    );
+  }
+}
