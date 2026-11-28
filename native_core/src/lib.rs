@@ -6,7 +6,7 @@ pub mod ai;
 pub mod levels;
 pub mod simulation;
 
-use levels::generate_level_state;
+use levels::generate_level;
 use simulation::HeistSimulation;
 use types::{HeistOutcome, TOTAL_CAMPAIGN_LEVELS};
 
@@ -20,7 +20,7 @@ pub extern "C" fn heist_total_levels_count() -> u32 {
 #[no_mangle]
 pub extern "C" fn heist_init_level(chapter: u8, level: u8) -> u8 {
     unsafe {
-        GLOBAL_SIM.load_state(generate_level_state(chapter, level));
+        GLOBAL_SIM.load_state(generate_level(chapter, level));
         GLOBAL_SIM.outcome as u8
     }
 }
