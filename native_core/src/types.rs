@@ -1,6 +1,7 @@
 use crate::math_no_std::sqrt_f32;
 
 pub const CHAPTER_COUNT: u8 = 60;
+pub const TOTAL_CHAPTERS: u8 = CHAPTER_COUNT;
 pub const LEVELS_PER_CHAPTER: u8 = 20;
 pub const TOTAL_CAMPAIGN_LEVELS: u32 = 1200;
 
@@ -16,6 +17,16 @@ pub enum NpcAlertState {
     Investigate = 1,
     Suspicious = 2,
     AlertPursuit = 3,
+}
+
+pub type NpcState = NpcAlertState;
+
+#[repr(u8)]
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub enum GuardArchetype {
+    MaxGuard = 0,
+    MaxSentinel = 1,
+    FastAgent = 2,
 }
 
 #[repr(u8)]
@@ -34,6 +45,8 @@ pub struct Point2 {
     pub y: f32,
 }
 
+pub type Vec2 = Point2;
+
 impl Point2 {
     pub const fn new(x: f32, y: f32) -> Self {
         Self { x, y }
@@ -50,6 +63,66 @@ impl Point2 {
     pub fn distance_to(self, other: Point2) -> f32 {
         sqrt_f32(self.dist_sq(other))
     }
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct GimmickFlags {
+    pub doors: bool,
+    pub windows: bool,
+    pub fences: bool,
+    pub conveyors: bool,
+    pub portals: bool,
+    pub cctvs: bool,
+    pub lasers: bool,
+    pub buttons: bool,
+    pub paint_footprints: bool,
+    pub hiding_spots: bool,
+}
+
+impl GimmickFlags {
+    pub const fn tutorial_defaults() -> Self {
+        Self {
+            doors: true,
+            windows: false,
+            fences: false,
+            conveyors: false,
+            portals: false,
+            cctvs: false,
+            lasers: false,
+            buttons: false,
+            paint_footprints: false,
+            hiding_spots: true,
+        }
+    }
+
+    pub const fn from_chapter_level(chapter: u8, level: u8) -> Self {
+        Self {
+            doors: true,
+            windows: level >= 2 || chapter >= 1,
+            fences: chapter >= 2,
+            conveyors: chapter >= 3,
+            portals: chapter >= 4,
+            cctvs: chapter >= 1,
+            lasers: chapter >= 2,
+            buttons: chapter >= 2,
+            paint_footprints: chapter >= 5,
+            hiding_spots: true,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct LevelConfig {
+    pub chapter: u8,
+    pub level: u8,
+    pub bag_capacity: u8,
+    pub guard_count: u8,
+    pub loot_count: u8,
+    pub extraction_pos: Point2,
+    pub extraction_radius: f32,
+    pub gimmicks: GimmickFlags,
 }
 
 #[repr(C)]
@@ -76,11 +149,13 @@ pub struct GuardNode {
     pub light_sensitivity: f32,
 }
 
+pub type GuardAgent = GuardNode;
+
 impl GuardNode {
     pub const fn empty() -> Self {
         Self {
             active: false,
-            archetype: 0,
+            archetype: GuardArchetype::MaxGuard as u8,
             state: NpcAlertState::Patrol,
             pos: Point2::new(0.0_f32, 0.0_f32),
             target_pos: Point2::new(0.0_f32, 0.0_f32),
