@@ -1,6 +1,6 @@
-// lib/ui/heist_hud.dart
 import 'package:flutter/material.dart';
 import '../app_contracts.dart';
+import '../campaign/chapter_catalog.dart';
 
 class HeistHudOverlay extends StatelessWidget {
   final LevelSnapshot snapshot;
@@ -25,6 +25,14 @@ class HeistHudOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final safe = snapshot.sanitize();
+    final chapterBp = ChapterCatalog.forChapter(safe.chapter);
+    final alertColor = switch (safe.alertLevel) {
+      AlertLevel.pursuit => const Color(0xFFEF4444),
+      AlertLevel.suspicious => const Color(0xFFF59E0B),
+      AlertLevel.investigating => const Color(0xFFFACC15),
+      AlertLevel.patrol => const Color(0xFF10B981),
+    };
+
     return SafeArea(
       child: Stack(
         children: [
@@ -32,93 +40,193 @@ class HeistHudOverlay extends StatelessWidget {
             top: 10,
             left: 12,
             right: 12,
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Chip(
-                  label: Text(
-                    'Bag ${safe.baggedCount}/${safe.bagCapacity} • \$${safe.totalLootValue}',
-                  ),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E1B18).withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: const Color(0xFFD4AF37),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.shopping_bag,
+                            size: 16,
+                            color: Color(0xFFFBBF24),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Bag ${safe.baggedCount}/${safe.bagCapacity} • \$${safe.totalLootValue}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: onOpenChapters,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0F172A).withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: chapterBp.accentColor,
+                            width: 1.3,
+                          ),
+                        ),
+                        child: Text(
+                          'CH ${safe.chapter}/60 • LV ${safe.level}/20',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E1B18).withValues(alpha: 0.94),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: alertColor, width: 1.3),
+                        ),
+                        child: Text(
+                          safe.objectiveText.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: alertColor,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                Chip(
-                  label: Text(
-                    safe.inExtractionZone ? 'EXTRACT READY' : 'FIND LOOT & EXIT',
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Chapters (1-60)',
-                  onPressed: onOpenChapters,
-                  icon: const Icon(Icons.grid_view),
-                ),
-                IconButton(
-                  tooltip: 'Custom Level Editor',
-                  onPressed: onOpenEditor,
-                  icon: const Icon(Icons.edit_road),
-                ),
-                IconButton(
-                  tooltip: 'Settings',
-                  onPressed: onOpenSettings,
-                  icon: const Icon(Icons.settings),
-                ),
-                IconButton(
-                  tooltip: 'Retry Level',
-                  onPressed: onRetry,
-                  icon: const Icon(Icons.refresh),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _MiniHudButton(
+                      icon: Icons.build_circle_outlined,
+                      onTap: onOpenEditor,
+                    ),
+                    const SizedBox(width: 8),
+                    _MiniHudButton(
+                      icon: Icons.menu_book_rounded,
+                      onTap: onOpenChapters,
+                    ),
+                    const SizedBox(width: 8),
+                    _MiniHudButton(
+                      icon: Icons.settings,
+                      onTap: onOpenSettings,
+                    ),
+                    const SizedBox(width: 8),
+                    _MiniHudButton(
+                      icon: Icons.refresh,
+                      onTap: onRetry,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        chapterBp.theme,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          shadows: const [
+                            Shadow(color: Colors.black, blurRadius: 4),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          if (showSubtitles && safe.preMissionLine.spokenLine.isNotEmpty)
-            Positioned(
-              bottom: 72,
-              left: 16,
-              right: 16,
-              child: Card(
-                color: Colors.black.withValues(alpha: 0.78),
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        safe.preMissionLine.spokenLine,
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                      if (safe.preMissionLine.showProfessorDiplomas &&
-                          safe.preMissionLine.diplomaTitles.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            'Diplomas: ${safe.preMissionLine.diplomaTitles.join(" • ")}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFFFFD166),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+          Positioned(
+            bottom: 18,
+            right: 16,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFB45309),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
                 ),
               ),
-            ),
-          Positioned(
-            bottom: 16,
-            right: 16,
-            child: FloatingActionButton.extended(
               onPressed: onUseGadget,
-              icon: const Icon(Icons.bolt),
+              icon: const Icon(Icons.bolt, size: 18, color: Color(0xFFFDE047)),
               label: Text(
-                safe.activeGadgets.isEmpty
-                    ? 'Gadget'
-                    : safe.activeGadgets.first.toUpperCase(),
+                safe.primaryGadgetLabel.toUpperCase(),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _MiniHudButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _MiniHudButton({
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: const Color(0xFF0F172A).withValues(alpha: 0.88),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+        ),
+        child: Icon(icon, size: 18, color: const Color(0xFFE2E8F0)),
       ),
     );
   }
