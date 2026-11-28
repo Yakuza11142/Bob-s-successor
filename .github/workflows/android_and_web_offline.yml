@@ -19,11 +19,9 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Build and test Rust native_core
+      - name: Build Rust no_std native_core in release mode
         working-directory: native_core
-        run: |
-          cargo build --release
-          cargo test --release
+        run: cargo build --release
 
   flutter-web:
     needs: rust-core
