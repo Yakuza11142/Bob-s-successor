@@ -1,141 +1,153 @@
-import '../app_contracts.dart';
+import 'package:flutter/material.dart';
 
 class ChapterBlueprint {
   final int chapterNumber;
   final String theme;
+  final String layerName;
   final String leadScientistOrPartner;
   final String secondaryPartner;
-  final bool hasThiefCollegeArc;
   final bool hasProfessorVaneDiplomaScene;
+  final Color floorPrimary;
+  final Color floorSecondary;
+  final Color wallTone;
+  final Color accentColor;
+  final List<String> activeLayers;
 
   const ChapterBlueprint({
     required this.chapterNumber,
     required this.theme,
+    required this.layerName,
     required this.leadScientistOrPartner,
     required this.secondaryPartner,
-    this.hasThiefCollegeArc = false,
-    this.hasProfessorVaneDiplomaScene = false,
+    required this.hasProfessorVaneDiplomaScene,
+    required this.floorPrimary,
+    required this.floorSecondary,
+    required this.wallTone,
+    required this.accentColor,
+    required this.activeLayers,
   });
 }
 
 class ChapterCatalog {
   static const List<String> _themes = [
-    'Suburbs',
-    'Downtown',
-    'Secret Lab',
-    'Playa Mafioso',
-    'Shamville',
-    'Seagull Bay',
-    'Pilfer Peak',
-    'Hauntington',
-    'Metro Vaults',
-    'Dockyard',
-    'Clocktower District',
-    'Night Museum',
-    'Cyber Foundry',
-    'Skyline Penthouse',
-    'Underground Rail',
+    'Starter Safehouse & Tutorial',
+    'Suburban Manor',
+    'City Bank Vaults',
+    'Museum of Antiquities',
+    'Research Lab Wing',
+    'Thief College Courtyard',
+    'Casino Penthouse',
+    'Midnight Art Gallery',
+    'Dockyard Cargo Depot',
+    'Metro Transit Hub',
+    'Clocktower Observatory',
+    'Diplomatic Embassy',
+    'Luxury Hotel Suites',
     'Botanical Glasshouse',
-    'Observatory Ridge',
-    'Harbor Customs',
+    'Underground Bunker',
+    'Tech Expo Hall',
+    'Royal Jeweler Arcade',
+    'Broadcast Tower',
     'Archives Wing',
-    'Sovereign Citadel',
-    'Neon Slums',
-    'Titan Foundry',
-    'Embassy Annex',
-    'Submarine Drydock',
-    'Crimson Casino',
-    'Ironworks Sector',
-    'Satellite Relay',
-    'Catacomb Vault',
-    'High-Speed Depot',
-    'Command Bunker',
+    'Auction House',
+    'Cryo Storage Facility',
+    'Skyscraper Executive Floor',
+    'Harbor Customs Pier',
+    'Subway Maintenance Yard',
+    'Emerald Conservatory',
+    'Laser Security Vault',
+    'Press & Media Compound',
+    'Old Foundry Works',
+    'Grand Opera House',
+    'Solar Relay Station',
     'Diamond Exchange',
-    'Solar Array',
-    'Midnight Mint',
-    'Frozen Outpost',
-    'Aegis Fortress',
-    'Quantum Lab',
-    'Phantom Manor',
-    'Orbital Launchpad',
-    'Abyssal Refinery',
-    'Bazaar Quarter',
-    'Monsoon Docks',
-    'Glass Skybridge',
-    'Subterranean Metro',
-    'Copper Foundry',
-    'Heritage Manor',
-    'Signal Tower',
-    'Vault Alley',
-    'Night Market',
-    'Cargo Terminal',
-    'Thermal Plant',
-    'Mirror Gallery',
-    'Harbor Lighthouse',
-    'Cinder Works',
-    'Archives Vault',
-    'Crown Precinct',
-    'Relay Basin',
-    'Shadow Pier',
-    'Iron Gate',
-    'Citadel Spire',
-    'Omega Core',
+    'Rail Yard Freight',
+    'Ancient Relics Hall',
+    'Nightclub VIP Deck',
+    'Pharma R&D Labs',
+    'Airfield Hangar',
+    'Marble Courthouse',
+    'Crimson Casino Floor',
+    'Server Citadel',
+    'Lighthouse & Cove',
+    'Fashion Atelier',
+    'Quantum Vault',
+    'Train Station Concourse',
+    'Heritage Library',
+    'Port Authority',
+    'Penthouse Atrium',
+    'Radar Command',
+    'Gold Bullion Reserve',
+    'Stealth Training Range',
+    'Neon Arcade District',
+    'Biotech Greenhouse',
+    'Skybridge Terminal',
+    'Monolith Treasury',
+    'Midnight Bazaar',
+    'Subterranean Lockbox',
+    'Executive Boardroom',
+    'Orbital Launch Bay',
+    'Sovereign Archive',
+    'Master Thief Summit',
+    'Grand Finale Vault',
   ];
 
-  static const List<String> _fieldPartners = [
-    'Sam',
-    'Don Cannelloni',
-    'Dr. Thievious',
-    'Manny Roswell',
-    'Cassie',
-    'Kaelen Mercer',
-    'Nadia Osei',
+  static const List<String> _partners = [
+    'Nickie Heisst',
     'Mateo Silva',
-    'Mei-Ling Zhou',
-    'Zara Al-Mansoor',
-    'Henrik Lindholm',
+    'Professor Vane',
+    'Dr. Elena Rostova',
+    'Marcus Vance',
+    'Sora Takahashi',
   ];
 
   static final List<ChapterBlueprint> allChapters = List<ChapterBlueprint>.generate(
-    kChapterCount,
+    60,
     (index) {
       final ch = index + 1;
       final theme = _themes[index];
-      final secondary = _fieldPartners[index % _fieldPartners.length];
+      final partner = _partners[index % _partners.length];
+      final secondary = _partners[(index + 2) % _partners.length];
+      final hasVane = ch % 5 == 0 ||
+          partner == 'Professor Vane' ||
+          secondary == 'Professor Vane';
 
-      // Nickie Heisst is prioritized as the scientist across key chapters & milestones
-      final bool nickieLeads = ch == 1 ||
-          ch == 3 ||
-          ch == 13 ||
-          ch == 17 ||
-          ch == 27 ||
-          ch == 36 ||
-          ch == 46 ||
-          ch == 56 ||
-          ch == 59 ||
-          ch == 60 ||
-          (ch % 5 == 0);
+      final hue = (index * 23.0) % 360.0;
+      final floorPrimary = HSLColor.fromAHSL(1.0, hue, 0.24, 0.22).toColor();
+      final floorSecondary = HSLColor.fromAHSL(1.0, hue, 0.28, 0.15).toColor();
+      final wallTone =
+          HSLColor.fromAHSL(1.0, (hue + 14) % 360.0, 0.20, 0.28).toColor();
+      final accentColor =
+          HSLColor.fromAHSL(1.0, (hue + 42) % 360.0, 0.82, 0.56).toColor();
 
-      final lead = nickieLeads ? 'Nickie Heisst' : 'Bob';
-      final thiefCollege =
-          ch == 1 || ch == 9 || ch == 19 || ch == 20 || ch == 35 || ch == 60;
-      final professorVaneDiplomas =
-          ch == 1 || ch == 9 || ch == 19 || ch == 60;
+      final layers = <String>[
+        '3D Wall & Window Layer',
+        '3D Perspective Floor & Grid Layer',
+        '3D Loot Gems & Extraction Pad Layer',
+        if (ch > 1) '3D Guard Patrol & Vision Cone Layer',
+        if (ch >= 3) '3D Security Cameras & Sound Ripple Layer',
+        if (ch >= 6) '3D Laser Grids & Pressure Pads Layer',
+        if (ch >= 10) '3D High-Value Vault Layer',
+      ];
 
       return ChapterBlueprint(
         chapterNumber: ch,
         theme: theme,
-        leadScientistOrPartner: lead,
+        layerName: 'Layer ${((index % 6) + 1)}: $theme',
+        leadScientistOrPartner: partner,
         secondaryPartner: secondary,
-        hasThiefCollegeArc: thiefCollege,
-        hasProfessorVaneDiplomaScene: professorVaneDiplomas,
+        hasProfessorVaneDiplomaScene: hasVane,
+        floorPrimary: floorPrimary,
+        floorSecondary: floorSecondary,
+        wallTone: wallTone,
+        accentColor: accentColor,
+        activeLayers: layers,
       );
     },
-    growable: false,
   );
 
-  static ChapterBlueprint blueprintFor(int chapter) {
-    final safe = chapter.clamp(1, kChapterCount);
-    return allChapters[safe - 1];
+  static ChapterBlueprint forChapter(int chapter) {
+    final safeIdx = (chapter - 1).clamp(0, allChapters.length - 1);
+    return allChapters[safeIdx];
   }
 }
