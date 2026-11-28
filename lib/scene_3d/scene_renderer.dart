@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../app_contracts.dart';
-import 'camera_rig.dart';
 import 'scene_meshes.dart';
 
 class PureCodeSceneCanvas extends StatelessWidget {
@@ -58,21 +57,23 @@ class _Procedural3DPainter extends CustomPainter {
       }
     }
 
-    // Painter's depth sort (farthest first)
     projectedEntries.sort((a, b) => b.pt.depth.compareTo(a.pt.depth));
 
     for (final entry in projectedEntries) {
       final mesh = entry.mesh;
       final pt = entry.pt;
-      final radius = ((mesh.scale.x + mesh.scale.z) * 0.5 * (camera.fovScale / pt.depth))
-          .clamp(5.0, 96.0);
+      final radius =
+          ((mesh.scale.x + mesh.scale.z) * 0.5 * (camera.fovScale / pt.depth))
+              .clamp(5.0, 96.0);
 
       final paint = Paint()..color = mesh.color;
       if (mesh.kind == 'floor_slab') {
         final rect = Rect.fromCenter(
           center: Offset(pt.sx, pt.sy),
-          width: (mesh.scale.x * (camera.fovScale / pt.depth)).clamp(40.0, size.width * 0.92),
-          height: (mesh.scale.z * (camera.fovScale / pt.depth)).clamp(30.0, size.height * 0.78),
+          width: (mesh.scale.x * (camera.fovScale / pt.depth))
+              .clamp(40.0, size.width * 0.92),
+          height: (mesh.scale.z * (camera.fovScale / pt.depth))
+              .clamp(30.0, size.height * 0.78),
         );
         canvas.drawRRect(
           RRect.fromRectAndRadius(rect, const Radius.circular(14)),
