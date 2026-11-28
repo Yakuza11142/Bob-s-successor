@@ -3,14 +3,14 @@ import '../app_contracts.dart';
 
 class FaceToFaceBriefingStage extends StatelessWidget {
   final LevelSnapshot snapshot;
-  final VoidCallback onStartMission;
   final VoidCallback onReplayVoice;
+  final VoidCallback onStartMission;
 
   const FaceToFaceBriefingStage({
     super.key,
     required this.snapshot,
-    required this.onStartMission,
     required this.onReplayVoice,
+    required this.onStartMission,
   });
 
   @override
@@ -21,99 +21,92 @@ class FaceToFaceBriefingStage extends StatelessWidget {
     return SafeArea(
       child: Align(
         alignment: Alignment.bottomCenter,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 76),
-          child: Card(
-            color: const Color(0xFF0D1321).withValues(alpha: 0.90),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: const BorderSide(color: Color(0xFFFFD166), width: 1.2),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(14, 0, 14, 72),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF14110F).withValues(alpha: 0.95),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFD4AF37), width: 1.5),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${line.primarySpeaker}  ↔  ${line.secondarySpeaker}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: Color(0xFFFFD166),
-                          ),
-                        ),
-                      ),
-                      Chip(
-                        label: Text(line.languageCode),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    line.spokenLine,
-                    style: const TextStyle(fontSize: 14, height: 1.35),
-                  ),
-                  if (line.showProfessorDiplomas &&
-                      line.diplomaTitles.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1D2D44),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFFFD166)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Professor Vane — Thief College Diplomas',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFFFFD166),
-                              fontSize: 13,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          for (final diploma in line.diplomaTitles)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Text(
-                                '• $diploma',
-                                style: const TextStyle(fontSize: 12.5),
-                              ),
-                            ),
-                        ],
+                  Expanded(
+                    child: Text(
+                      '${line.speakerName}  ↔  ${line.partnerName}',
+                      style: const TextStyle(
+                        color: Color(0xFFFBBF24),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: onReplayVoice,
-                        icon: const Icon(Icons.volume_up),
-                        label: const Text('Speak'),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF27272A),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      line.languageCode,
+                      style: const TextStyle(
+                        color: Color(0xFFE4E4E7),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
                       ),
-                      const SizedBox(width: 10),
-                      FilledButton.icon(
-                        onPressed: onStartMission,
-                        icon: const Icon(Icons.play_arrow),
-                        label: const Text('Begin Heist'),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 8),
+              Text(
+                '${line.speakerName}: "${line.spokenText}"\n'
+                '${line.partnerName}: "${line.partnerReply}"',
+                maxLines: 6,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFFD4AF37)),
+                    ),
+                    onPressed: onReplayVoice,
+                    icon: const Icon(Icons.volume_up, size: 17),
+                    label: const Text('Speak'),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFEAB308),
+                        foregroundColor: const Color(0xFF111827),
+                      ),
+                      onPressed: onStartMission,
+                      icon: const Icon(Icons.play_arrow, size: 18),
+                      label: const Text(
+                        'Begin Heist',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
