@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_contracts.dart';
+import '../campaign/chapter_catalog.dart';
 
 class FaceToFaceBriefingStage extends StatelessWidget {
   final LevelSnapshot snapshot;
@@ -16,7 +17,7 @@ class FaceToFaceBriefingStage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final safe = snapshot.sanitize();
-    final line = safe.preMissionLine;
+    final chapterBp = ChapterCatalog.forChapter(safe.chapter);
 
     return SafeArea(
       child: Align(
@@ -37,7 +38,7 @@ class FaceToFaceBriefingStage extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '${line.speakerName}  ↔  ${line.partnerName}',
+                      'Bob  ↔  ${chapterBp.leadScientistOrPartner}',
                       style: const TextStyle(
                         color: Color(0xFFFBBF24),
                         fontWeight: FontWeight.w700,
@@ -54,9 +55,9 @@ class FaceToFaceBriefingStage extends StatelessWidget {
                       color: const Color(0xFF27272A),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Text(
-                      line.languageCode,
-                      style: const TextStyle(
+                    child: const Text(
+                      kDefaultLocale,
+                      style: TextStyle(
                         color: Color(0xFFE4E4E7),
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -67,8 +68,10 @@ class FaceToFaceBriefingStage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '${line.speakerName}: "${line.spokenText}"\n'
-                '${line.partnerName}: "${line.partnerReply}"',
+                'Chapter ${safe.chapter} (${chapterBp.theme}), Level ${safe.level} — '
+                'watch light pools, footsteps, and guard patrols.\n'
+                '${chapterBp.leadScientistOrPartner}: "Collect the required loot into '
+                'your bag and reach extraction without getting caught."',
                 maxLines: 6,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
