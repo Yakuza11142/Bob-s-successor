@@ -26,12 +26,6 @@ class HeistHudOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     final safe = snapshot.sanitize();
     final chapterBp = ChapterCatalog.forChapter(safe.chapter);
-    final alertColor = switch (safe.alertLevel) {
-      AlertLevel.pursuit => const Color(0xFFEF4444),
-      AlertLevel.suspicious => const Color(0xFFF59E0B),
-      AlertLevel.investigating => const Color(0xFFFACC15),
-      AlertLevel.patrol => const Color(0xFF10B981),
-    };
 
     return SafeArea(
       child: Stack(
@@ -114,14 +108,17 @@ class HeistHudOverlay extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: const Color(0xFF1E1B18).withValues(alpha: 0.94),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: alertColor, width: 1.3),
+                          border: Border.all(
+                            color: const Color(0xFF10B981),
+                            width: 1.3,
+                          ),
                         ),
-                        child: Text(
-                          safe.objectiveText.toUpperCase(),
+                        child: const Text(
+                          'FIND LOOT & EXIT',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: alertColor,
+                            color: Color(0xFF10B981),
                             fontWeight: FontWeight.w800,
                             fontSize: 11,
                           ),
@@ -190,9 +187,9 @@ class HeistHudOverlay extends StatelessWidget {
               ),
               onPressed: onUseGadget,
               icon: const Icon(Icons.bolt, size: 18, color: Color(0xFFFDE047)),
-              label: Text(
-                safe.primaryGadgetLabel.toUpperCase(),
-                style: const TextStyle(
+              label: const Text(
+                'NOISEMAKER',
+                style: TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 12,
                 ),
