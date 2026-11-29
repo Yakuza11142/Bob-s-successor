@@ -1,639 +1,401 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../app_contracts.dart';
+import '../campaign/chapter_catalog.dart';
+import 'character_3d_painter.dart';
+import 'scene_meshes.dart';
 
-enum CharacterVisualRole {
-  bob,
-  nickieHeisst,
-  professorVane,
-  scientistPartner,
-  securityGuard,
-  fastAgent,
+class PureCodeSceneCanvas extends StatelessWidget {
+  final LevelSnapshot snapshot;
+  final PureCodeCamera camera;
+  final bool faceToFaceMode;
+  final double grabPulse;
+  final double talkPulse;
+
+  const PureCodeSceneCanvas({
+    super.key,
+    required this.snapshot,
+    required this.camera,
+    this.faceToFaceMode = false,
+    this.grabPulse = 0.0,
+    this.talkPulse = 0.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final safe = snapshot.sanitize();
+    final blueprint = ChapterCatalog.blueprintFor(safe.chapter);
+    final meshes = faceToFaceMode
+        ? SceneMeshBuilder.buildFaceToFaceStageMeshes(safe.preMissionLine)
+        : SceneMeshBuilder.buildWorldMeshes(safe);
+
+    return CustomPaint(
+      painter: _RobberyBob3DScenePainter(
+        snapshot: safe,
+        blueprint: blueprint,
+        meshes: meshes,
+        camera: camera,
+        faceToFaceMode: faceToFaceMode,
+        grabPulse: grabPulse,
+        talkPulse: talkPulse,
+      ),
+      child: const SizedBox.expand(),
+    );
+  }
 }
 
-class Character3DRenderer {
-  static CharacterVisualRole resolveRole(String nameOrKind) {
-    final key = nameOrKind.toLowerCase();
-    if (key.contains('bob') || key == 'player') {
-      return CharacterVisualRole.bob;
+class _RobberyBob3DScenePainter extends CustomPainter {
+  final LevelSnapshot snapshot;
+  final ChapterBlueprint blueprint;
+  final List<ProceduralMesh> meshes;
+  final PureCodeCamera camera;
+  final bool faceToFaceMode;
+  final double grabPulse;
+  final double talkPulse;
+
+  _RobberyBob3DScenePainter({
+    required this.snapshot,
+    required this.blueprint,
+    required this.meshes,
+    required this.camera,
+    required this.faceToFaceMode,
+    required this.grabPulse,
+    required this.talkPulse,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+
+    if (faceToFaceMode) {
+      _paintFaceToFaceInteriorStage(canvas, size);
+      return;
     }
-    if (key.contains('nickie') || key.contains('heisst')) {
-      return CharacterVisualRole.nickieHeisst;
+
+    _paintLayeredHeistRoom(canvas, size);
+
+    final projectedEntries = <({ProceduralMesh mesh, ProjectedPoint pt})>[];
+    for (final mesh in meshes) {
+      final pt = camera.project(mesh.position, size);
+      if (pt.visible) {
+        projectedEntries.add((mesh: mesh, pt: pt));
+      }
     }
-    if (key.contains('vane') || key.contains('professor')) {
-      return CharacterVisualRole.professorVane;
+
+    projectedEntries.sort((a, b) => b.pt.depth.compareTo(a.pt.depth));
+
+    final animClock = (snapshot.baggedCount * 0.75) + (snapshot.level * 0.35);
+
+    for (final entry in projectedEntries) {
+      final mesh = entry.mesh;
+      final pt = entry.pt;
+      final depthScale =
+          (camera.fovScale / math.max(pt.depth, 1.2)).clamp(0.65, 1.95);
+
+      if (mesh.kind == 'floor_slab') {
+        _draw3DFloorSlab(canvas, size, Offset(pt.sx, pt.sy), depthScale);
+      } else if (mesh.kind == 'diploma_certificate') {
+        _draw3DDiplomaCard(canvas, Offset(pt.sx, pt.sy), depthScale);
+      } else if (mesh.kind.contains('extract')) {
+        _draw3DExitPad(canvas, Offset(pt.sx, pt.sy), depthScale);
+      } else if (mesh.kind.contains('loot')) {
+        _draw3DLootItem(canvas, Offset(pt.sx, pt.sy), depthScale, mesh.color);
+      } else {
+        final role = Character3DRenderer.resolveRole(mesh.kind);
+        final isGuard = role == CharacterVisualRole.securityGuard ||
+            role == CharacterVisualRole.fastAgent;
+        final isBob = role == CharacterVisualRole.bob;
+
+        if (isGuard) {
+          canvas.drawCircle(
+            Offset(pt.sx, pt.sy + 6 * depthScale),
+            46 * depthScale,
+            Paint()
+              ..shader = RadialGradient(
+                colors: [
+                  const Color(0xFFFACC15).withValues(alpha: 0.28),
+                  const Color(0xFFFACC15).withValues(alpha: 0.0),
+                ],
+              ).createShader(
+                Rect.fromCircle(
+                  center: Offset(pt.sx, pt.sy + 6 * depthScale),
+                  radius: 46 * depthScale,
+                ),
+              ),
+          );
+        }
+
+        Character3DRenderer.paintCharacter3D(
+          canvas: canvas,
+          baseCenter: Offset(pt.sx, pt.sy),
+          scale: depthScale.clamp(0.72, 1.55),
+          role: role,
+          facingRight: true,
+          walkPhase: isBob ? animClock * 2.2 : animClock * 1.4,
+          grabAmount: isBob ? grabPulse : 0.0,
+          talkAmount: isBob ? talkPulse : 0.0,
+          showNameTag: isBob,
+          nameTagText: isBob ? 'Bob' : '',
+        );
+      }
     }
-    if (key.contains('fast') || key.contains('agent')) {
-      return CharacterVisualRole.fastAgent;
-    }
-    if (key.contains('guard') ||
-        key.contains('sentinel') ||
-        key.contains('max') ||
-        key.contains('enemy')) {
-      return CharacterVisualRole.securityGuard;
-    }
-    return CharacterVisualRole.scientistPartner;
   }
 
-  static void paintCharacter3D({
-    required Canvas canvas,
-    required Offset baseCenter,
-    required double scale,
-    required CharacterVisualRole role,
-    bool facingRight = true,
-    double walkPhase = 0.0,
-    double grabAmount = 0.0,
-    double talkAmount = 0.0,
-    bool showNameTag = false,
-    String nameTagText = '',
-    double alertRatio = 0.0,
-  }) {
-    final dir = facingRight ? 1.0 : -1.0;
-    final grab = grabAmount.clamp(0.0, 1.0);
-    final talk = talkAmount.clamp(0.0, 1.0);
-    final isMoving = walkPhase.abs() > 0.001;
-    final stride = isMoving ? math.sin(walkPhase) * 4.6 * scale : 0.0;
-    final stepBob =
-        isMoving ? (1.0 - math.cos(walkPhase * 2.0).abs()) * 2.4 * scale : 0.0;
-    final bodyLean = (isMoving ? 1.8 * scale : 0.0) + (grab * 4.5 * scale);
-    final talkClock = isMoving ? walkPhase : talk * 8.0;
-    final talkNod =
-        talk > 0.01 ? math.sin(talkClock * 2.4) * 1.8 * scale * talk : 0.0;
-    final mouthOpen = talk > 0.01
-        ? (0.5 + 0.5 * math.sin(talkClock * 4.8)) * 2.4 * scale * talk
-        : 0.0;
-    final palette = _paletteFor(role);
+  void _paintLayeredHeistRoom(Canvas canvas, Size size) {
+    final wallH = size.height * 0.31;
 
-    // 1. Grey 3D Circular Stand Disc + Grounded Shadow
-    final standRect = Rect.fromCenter(
-      center: Offset(baseCenter.dx, baseCenter.dy + 3.5 * scale),
-      width: 56.0 * scale,
-      height: 15.0 * scale,
-    );
-    canvas.drawOval(
-      standRect.shift(Offset(0, 3.5 * scale)),
-      Paint()..color = Colors.black.withValues(alpha: 0.42),
-    );
-    canvas.drawOval(
-      standRect,
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width, wallH),
       Paint()
-        ..shader = const LinearGradient(
+        ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF9CA3AF), Color(0xFF6B7280), Color(0xFF374151)],
-        ).createShader(standRect),
-    );
-    canvas.drawOval(
-      standRect,
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.25)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2 * scale,
+          colors: [
+            blueprint.wallTone.withValues(alpha: 0.72),
+            blueprint.wallTone,
+            const Color(0xFF0F172A),
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, wallH)),
     );
 
-    if (alertRatio > 0.05) {
-      final ringColor = alertRatio >= 0.8
-          ? const Color(0xFFEF4444)
-          : const Color(0xFFF59E0B);
-      canvas.drawOval(
-        standRect.inflate(6.5 * scale),
-        Paint()
-          ..color = ringColor.withValues(alpha: 0.65)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2 * scale,
-      );
-    }
-
-    // 2. Articulated 3D Legs (Hip -> Knee -> Ankle -> Sock & Sneaker)
-    void drawLeg({required double xOffset, required double swing}) {
-      final hip = Offset(
-        baseCenter.dx + (xOffset * scale) + (bodyLean * 0.25 * dir),
-        baseCenter.dy - 38.0 * scale - stepBob * 0.4,
-      );
-      final knee = Offset(
-        baseCenter.dx +
-            (xOffset + dir * 1.2) * scale +
-            swing * 0.55 * dir +
-            bodyLean * 0.15 * dir,
-        baseCenter.dy - 21.0 * scale - stepBob * 0.2,
-      );
-      final ankle = Offset(
-        baseCenter.dx + xOffset * scale + swing * dir,
-        baseCenter.dy - 5.5 * scale,
-      );
-
-      canvas.drawLine(
-        hip,
-        knee,
-        Paint()
-          ..color = palette.pantsColor
-          ..strokeWidth = 9.0 * scale
-          ..strokeCap = StrokeCap.round,
-      );
-      canvas.drawLine(
-        knee,
-        ankle,
-        Paint()
-          ..color = palette.pantsColor.withValues(alpha: 0.92)
-          ..strokeWidth = 7.8 * scale
-          ..strokeCap = StrokeCap.round,
-      );
-
-      if (palette.hasWhiteSocks) {
-        canvas.drawLine(
-          Offset(ankle.dx, ankle.dy - 4.5 * scale),
-          Offset(ankle.dx, ankle.dy + 1.0 * scale),
-          Paint()
-            ..color = const Color(0xFFF3F4F6)
-            ..strokeWidth = 7.4 * scale
-            ..strokeCap = StrokeCap.round,
-        );
-      }
-
-      final shoeRect = Rect.fromCenter(
-        center: Offset(ankle.dx + dir * 4.2 * scale, ankle.dy + 2.2 * scale),
-        width: 15.5 * scale,
-        height: 6.5 * scale,
+    for (final frac in [0.18, 0.50, 0.82]) {
+      final winRect = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(size.width * frac, wallH * 0.48),
+          width: size.width * 0.15,
+          height: wallH * 0.46,
+        ),
+        const Radius.circular(6),
       );
       canvas.drawRRect(
-        RRect.fromRectAndRadius(shoeRect, Radius.circular(3.2 * scale)),
-        Paint()..color = palette.shoeColor,
+        winRect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              blueprint.accentColor.withValues(alpha: 0.65),
+              const Color(0xFF0F172A),
+            ],
+          ).createShader(winRect.outerRect),
       );
-      if (palette.hasWhiteSole) {
-        canvas.drawLine(
-          Offset(shoeRect.left + 2.0 * scale, shoeRect.bottom - 1.1 * scale),
-          Offset(shoeRect.right - 2.0 * scale, shoeRect.bottom - 1.1 * scale),
-          Paint()
-            ..color = Colors.white
-            ..strokeWidth = 2.2 * scale,
-        );
-        canvas.drawLine(
-          Offset(shoeRect.center.dx - 2.0 * scale, shoeRect.top + 1.8 * scale),
-          Offset(shoeRect.center.dx + 3.0 * scale, shoeRect.top + 1.8 * scale),
-          Paint()
-            ..color = Colors.white.withValues(alpha: 0.85)
-            ..strokeWidth = 1.3 * scale,
-        );
-      }
-    }
-
-    drawLeg(xOffset: -5.8, swing: -stride);
-    drawLeg(xOffset: 5.8, swing: stride);
-
-    // 3. 3D Shaded Torso (Moves with stepBob & bodyLean)
-    final torsoCenter = Offset(
-      baseCenter.dx + bodyLean * 0.55 * dir,
-      baseCenter.dy - 52.0 * scale - stepBob,
-    );
-    final torsoRect = Rect.fromCenter(
-      center: torsoCenter,
-      width: 26.5 * scale,
-      height: 28.5 * scale,
-    );
-    final torsoRRect = RRect.fromRectAndRadius(
-      torsoRect,
-      Radius.circular(9.0 * scale),
-    );
-
-    canvas.save();
-    canvas.translate(torsoCenter.dx, torsoCenter.dy);
-    canvas.rotate((isMoving ? 0.045 * dir : 0.0) + (grab * 0.14 * dir));
-    canvas.translate(-torsoCenter.dx, -torsoCenter.dy);
-
-    canvas.save();
-    canvas.clipRRect(torsoRRect);
-    if (role == CharacterVisualRole.bob) {
-      const stripeCount = 5;
-      final stripeH = torsoRect.height / stripeCount;
-      for (int i = 0; i < stripeCount; i++) {
-        canvas.drawRect(
-          Rect.fromLTWH(
-            torsoRect.left,
-            torsoRect.top + i * stripeH,
-            torsoRect.width,
-            stripeH + 0.5,
-          ),
-          Paint()
-            ..color = i.isEven
-                ? const Color(0xFF14161B)
-                : const Color(0xFFFAFAFA),
-        );
-      }
-    } else {
-      canvas.drawRect(torsoRect, Paint()..color = palette.torsoPrimary);
-
-      if (role == CharacterVisualRole.professorVane ||
-          role == CharacterVisualRole.scientistPartner) {
-        canvas.drawRect(
-          Rect.fromCenter(
-            center: Offset(torsoCenter.dx + dir * 2.0 * scale, torsoCenter.dy),
-            width: 8.0 * scale,
-            height: torsoRect.height,
-          ),
-          Paint()..color = palette.torsoAccent,
-        );
-      } else if (role == CharacterVisualRole.securityGuard ||
-          role == CharacterVisualRole.fastAgent) {
-        canvas.drawRect(
-          Rect.fromLTWH(
-            torsoRect.left,
-            torsoRect.bottom - 6.0 * scale,
-            torsoRect.width,
-            4.5 * scale,
-          ),
-          Paint()..color = const Color(0xFF090D16),
-        );
-        canvas.drawCircle(
-          Offset(torsoCenter.dx + dir * 5.2 * scale, torsoRect.top + 8.5 * scale),
-          2.6 * scale,
-          Paint()..color = const Color(0xFFFBBF24),
-        );
-      }
+      canvas.drawRRect(
+        winRect,
+        Paint()
+          ..color = const Color(0xFFCBD5E1).withValues(alpha: 0.7)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4,
+      );
     }
 
     canvas.drawRect(
-      torsoRect,
+      Rect.fromLTWH(0, wallH - 8, size.width, 8),
+      Paint()..color = blueprint.accentColor.withValues(alpha: 0.55),
+    );
+
+    final floorRect =
+        Rect.fromLTWH(0, wallH, size.width, size.height - wallH);
+    canvas.drawRect(
+      floorRect,
       Paint()
         ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
           colors: [
-            Colors.white.withValues(alpha: 0.22),
-            Colors.transparent,
-            Colors.black.withValues(alpha: 0.34),
+            blueprint.floorPrimary,
+            blueprint.floorSecondary,
+            const Color(0xFF111827),
           ],
-        ).createShader(torsoRect),
+        ).createShader(floorRect),
     );
-    canvas.restore();
 
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(torsoCenter.dx, torsoRect.top + 1.0 * scale),
-          width: 14.5 * scale,
-          height: 6.2 * scale,
-        ),
-        Radius.circular(3.2 * scale),
+    final gridPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.11)
+      ..strokeWidth = 1.0;
+
+    for (int i = -7; i <= 7; i++) {
+      final topX = size.width * 0.5 + i * (size.width * 0.055);
+      final botX = size.width * 0.5 + i * (size.width * 0.15);
+      canvas.drawLine(
+        Offset(topX, wallH),
+        Offset(botX, size.height),
+        gridPaint,
+      );
+    }
+    for (int row = 1; row <= 7; row++) {
+      final t = row / 7.0;
+      final y = wallH + (size.height - wallH) * math.pow(t, 1.3);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+  }
+
+  void _paintFaceToFaceInteriorStage(Canvas canvas, Size size) {
+    _paintLayeredHeistRoom(canvas, size);
+
+    final stageY = size.height * 0.45;
+    final leftX = size.width * 0.23;
+    final rightX = size.width * 0.77;
+
+    final rugRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(size.width * 0.5, stageY + 12),
+        width: size.width * 0.86,
+        height: 44,
       ),
-      Paint()..color = palette.collarColor,
+      const Radius.circular(22),
     );
-    canvas.restore();
-
-    // 4. Both Arms & Hands (Opposite Arm Swing on Walk + Grab Reach Extension)
-    final shoulderAnchor = Offset(
-      torsoCenter.dx + dir * 9.5 * scale,
-      torsoCenter.dy - 8.5 * scale,
-    );
-    final backShoulderAnchor = Offset(
-      torsoCenter.dx - dir * 8.5 * scale,
-      torsoCenter.dy - 8.0 * scale,
-    );
-
-    final backHand = Offset(
-      backShoulderAnchor.dx + stride * 0.75 * dir,
-      backShoulderAnchor.dy + 17.5 * scale,
-    );
-    canvas.drawLine(
-      backShoulderAnchor,
-      backHand,
+    canvas.drawRRect(
+      rugRect,
       Paint()
-        ..color = palette.sleeveColor.withValues(alpha: 0.85)
-        ..strokeWidth = 6.8 * scale
-        ..strokeCap = StrokeCap.round,
+        ..shader = LinearGradient(
+          colors: [
+            blueprint.floorSecondary,
+            blueprint.accentColor.withValues(alpha: 0.75),
+            blueprint.floorSecondary,
+          ],
+        ).createShader(rugRect.outerRect),
     );
-    canvas.drawCircle(
-      backHand,
-      3.8 * scale,
-      Paint()..color = palette.skinShadow,
-    );
-
-    final reachX = grab * 14.5 * scale * dir;
-    final reachY = -grab * 5.0 * scale;
-    final frontHand = Offset(
-      shoulderAnchor.dx - stride * 0.85 * dir + reachX,
-      shoulderAnchor.dy + 18.0 * scale + reachY,
-    );
-    canvas.drawLine(
-      shoulderAnchor,
-      frontHand,
+    canvas.drawRRect(
+      rugRect,
       Paint()
-        ..color = palette.sleeveColor
-        ..strokeWidth = 7.6 * scale
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(
-      frontHand,
-      4.4 * scale,
-      Paint()..color = palette.skinHighlight,
+        ..color = const Color(0xFFFBBF24)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
     );
 
-    if (role == CharacterVisualRole.professorVane) {
-      final scrollRect = Rect.fromCenter(
-        center: Offset(frontHand.dx + dir * 4.5 * scale, frontHand.dy),
-        width: 14.5 * scale,
-        height: 4.5 * scale,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(scrollRect, Radius.circular(2.0 * scale)),
-        Paint()..color = const Color(0xFFFEF3C7),
-      );
-      canvas.drawRect(
-        Rect.fromCenter(
-          center: scrollRect.center,
-          width: 2.5 * scale,
-          height: 5.0 * scale,
-        ),
-        Paint()..color = const Color(0xFFDC2626),
-      );
-    }
-
-    // 5. Sculpted 3D Head, Mouth/Mask/Glasses, Hair & Beanie/Cap
-    final headCenter = Offset(
-      torsoCenter.dx + bodyLean * 0.45 * dir + grab * 2.5 * scale * dir,
-      torsoCenter.dy - 27.0 * scale - stepBob * 0.25 + talkNod,
-    );
-    final headRadius = 13.0 * scale;
-
-    canvas.drawCircle(
-      headCenter,
-      headRadius,
-      Paint()
-        ..shader = RadialGradient(
-          center: Alignment(-0.35 * dir, -0.38),
-          radius: 1.15,
-          colors: [palette.skinHighlight, palette.skinShadow],
-        ).createShader(Rect.fromCircle(center: headCenter, radius: headRadius)),
+    final rightRole = Character3DRenderer.resolveRole(
+      blueprint.leadScientistOrPartner,
     );
 
-    canvas.drawCircle(
-      Offset(headCenter.dx - dir * 11.8 * scale, headCenter.dy + 1.0 * scale),
-      3.5 * scale,
-      Paint()..color = palette.skinShadow,
+    Character3DRenderer.paintCharacter3D(
+      canvas: canvas,
+      baseCenter: Offset(leftX, stageY),
+      scale: 1.5,
+      role: CharacterVisualRole.bob,
+      facingRight: true,
+      talkAmount: talkPulse > 0.0 ? talkPulse : 0.65,
+      showNameTag: true,
+      nameTagText: 'Bob',
     );
 
-    if (mouthOpen > 0.2) {
-      final mouthRect = Rect.fromCenter(
-        center: Offset(
-          headCenter.dx + dir * 4.2 * scale,
-          headCenter.dy + 6.4 * scale,
-        ),
-        width: 5.5 * scale,
-        height: mouthOpen.clamp(1.2 * scale, 3.6 * scale),
-      );
-      canvas.drawOval(
-        mouthRect,
-        Paint()..color = const Color(0xFF450A0A),
-      );
-    }
-
-    if (role == CharacterVisualRole.bob) {
-      final maskRect = Rect.fromCenter(
-        center: Offset(
-          headCenter.dx + dir * 1.5 * scale,
-          headCenter.dy + 1.2 * scale,
-        ),
-        width: 17.5 * scale,
-        height: 7.4 * scale,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(maskRect, Radius.circular(3.7 * scale)),
-        Paint()..color = const Color(0xFF14161B),
-      );
-      canvas.drawCircle(
-        Offset(headCenter.dx - dir * 2.5 * scale, headCenter.dy + 1.2 * scale),
-        2.2 * scale,
-        Paint()..color = Colors.white,
-      );
-      canvas.drawCircle(
-        Offset(headCenter.dx + dir * 5.2 * scale, headCenter.dy + 1.2 * scale),
-        2.2 * scale,
-        Paint()..color = Colors.white,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset(
-              headCenter.dx + dir * 1.0 * scale,
-              headCenter.dy - 4.0 * scale,
-            ),
-            width: 16.5 * scale,
-            height: 3.5 * scale,
-          ),
-          Radius.circular(2.0 * scale),
-        ),
-        Paint()..color = const Color(0xFFEA580C),
-      );
-    } else {
-      canvas.drawCircle(
-        Offset(headCenter.dx + dir * 5.2 * scale, headCenter.dy + 0.6 * scale),
-        2.0 * scale,
-        Paint()..color = const Color(0xFF111827),
-      );
-      if (role == CharacterVisualRole.professorVane ||
-          role == CharacterVisualRole.nickieHeisst) {
-        canvas.drawCircle(
-          Offset(headCenter.dx + dir * 5.2 * scale, headCenter.dy + 0.6 * scale),
-          4.3 * scale,
-          Paint()
-            ..color = role == CharacterVisualRole.professorVane
-                ? const Color(0xFFD4AF37)
-                : const Color(0xFF38BDF8)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6 * scale,
-        );
-      }
-    }
-
-    if (role == CharacterVisualRole.bob) {
-      final beanieRect = Rect.fromCenter(
-        center: Offset(headCenter.dx, headCenter.dy - 9.8 * scale),
-        width: 25.0 * scale,
-        height: 10.8 * scale,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(beanieRect, Radius.circular(6.8 * scale)),
-        Paint()
-          ..shader = const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF4B5563), Color(0xFF1F2937)],
-          ).createShader(beanieRect),
-      );
-    } else if (role == CharacterVisualRole.securityGuard ||
-        role == CharacterVisualRole.fastAgent) {
-      final capRect = Rect.fromCenter(
-        center: Offset(headCenter.dx, headCenter.dy - 9.8 * scale),
-        width: 25.5 * scale,
-        height: 9.2 * scale,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(capRect, Radius.circular(5.2 * scale)),
-        Paint()..color = palette.hairOrHatColor,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset(
-              headCenter.dx + dir * 7.8 * scale,
-              headCenter.dy - 5.6 * scale,
-            ),
-            width: 15.5 * scale,
-            height: 3.8 * scale,
-          ),
-          Radius.circular(2.0 * scale),
-        ),
-        Paint()..color = const Color(0xFF090D16),
-      );
-    } else {
-      canvas.drawArc(
-        Rect.fromCircle(
-          center: headCenter.translate(0, -1.5 * scale),
-          radius: headRadius * 1.06,
-        ),
-        math.pi,
-        math.pi,
-        true,
-        Paint()..color = palette.hairOrHatColor,
-      );
-    }
-
-    // 6. Optional Floating Name Tag
-    if (showNameTag && nameTagText.isNotEmpty) {
-      final tp = TextPainter(
-        text: TextSpan(
-          text: nameTagText,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: (11.5 * scale.clamp(0.85, 1.3)),
-            fontWeight: FontWeight.w700,
-            shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(
-        canvas,
-        Offset(
-          headCenter.dx - tp.width * 0.5,
-          headCenter.dy - headRadius - 14.0 * scale - tp.height,
-        ),
-      );
-    }
+    Character3DRenderer.paintCharacter3D(
+      canvas: canvas,
+      baseCenter: Offset(rightX, stageY),
+      scale: 1.5,
+      role: rightRole,
+      facingRight: false,
+      talkAmount: talkPulse > 0.0 ? talkPulse * 0.5 : 0.0,
+      showNameTag: true,
+      nameTagText: blueprint.leadScientistOrPartner,
+    );
   }
 
-  static _RolePalette _paletteFor(CharacterVisualRole role) {
-    switch (role) {
-      case CharacterVisualRole.bob:
-        return const _RolePalette(
-          torsoPrimary: Color(0xFF14161B),
-          torsoAccent: Color(0xFFFAFAFA),
-          collarColor: Color(0xFFFAFAFA),
-          sleeveColor: Color(0xFF14161B),
-          pantsColor: Color(0xFF1E3A5F),
-          shoeColor: Color(0xFF111827),
-          hasWhiteSocks: true,
-          hasWhiteSole: true,
-          skinHighlight: Color(0xFFFFE2C8),
-          skinShadow: Color(0xFFD69E76),
-          hairOrHatColor: Color(0xFF374151),
-        );
-      case CharacterVisualRole.nickieHeisst:
-        return const _RolePalette(
-          torsoPrimary: Color(0xFFBE123C),
-          torsoAccent: Color(0xFFFDA4AF),
-          collarColor: Color(0xFF1F2937),
-          sleeveColor: Color(0xFF9F1239),
-          pantsColor: Color(0xFF18181B),
-          shoeColor: Color(0xFF27272A),
-          hasWhiteSocks: false,
-          hasWhiteSole: false,
-          skinHighlight: Color(0xFFFDE2CE),
-          skinShadow: Color(0xFFC98E6B),
-          hairOrHatColor: Color(0xFF7C2D12),
-        );
-      case CharacterVisualRole.professorVane:
-        return const _RolePalette(
-          torsoPrimary: Color(0xFF78350F),
-          torsoAccent: Color(0xFFFEF3C7),
-          collarColor: Color(0xFFF8FAFC),
-          sleeveColor: Color(0xFF78350F),
-          pantsColor: Color(0xFF334155),
-          shoeColor: Color(0xFF451A03),
-          hasWhiteSocks: false,
-          hasWhiteSole: false,
-          skinHighlight: Color(0xFFFCE7D6),
-          skinShadow: Color(0xFFC59B7E),
-          hairOrHatColor: Color(0xFFE2E8F0),
-        );
-      case CharacterVisualRole.scientistPartner:
-        return const _RolePalette(
-          torsoPrimary: Color(0xFFF1F5F9),
-          torsoAccent: Color(0xFF0284C7),
-          collarColor: Color(0xFFE2E8F0),
-          sleeveColor: Color(0xFFE2E8F0),
-          pantsColor: Color(0xFF1E293B),
-          shoeColor: Color(0xFF0F172A),
-          hasWhiteSocks: false,
-          hasWhiteSole: true,
-          skinHighlight: Color(0xFFFAD7BD),
-          skinShadow: Color(0xFFC28B68),
-          hairOrHatColor: Color(0xFF1E1B4B),
-        );
-      case CharacterVisualRole.securityGuard:
-        return const _RolePalette(
-          torsoPrimary: Color(0xFF1D4ED8),
-          torsoAccent: Color(0xFF93C5FD),
-          collarColor: Color(0xFF1E3A8A),
-          sleeveColor: Color(0xFF1E40AF),
-          pantsColor: Color(0xFF0F172A),
-          shoeColor: Color(0xFF090D16),
-          hasWhiteSocks: false,
-          hasWhiteSole: false,
-          skinHighlight: Color(0xFFF6C9A8),
-          skinShadow: Color(0xFFB9805C),
-          hairOrHatColor: Color(0xFF1E3A8A),
-        );
-      case CharacterVisualRole.fastAgent:
-        return const _RolePalette(
-          torsoPrimary: Color(0xFF0F172A),
-          torsoAccent: Color(0xFFEF4444),
-          collarColor: Color(0xFFEF4444),
-          sleeveColor: Color(0xFF1E293B),
-          pantsColor: Color(0xFF090D16),
-          shoeColor: Color(0xFFEF4444),
-          hasWhiteSocks: false,
-          hasWhiteSole: true,
-          skinHighlight: Color(0xFFF6C9A8),
-          skinShadow: Color(0xFFB9805C),
-          hairOrHatColor: Color(0xFF991B1B),
-        );
-    }
+  void _draw3DFloorSlab(
+    Canvas canvas,
+    Size size,
+    Offset center,
+    double scale,
+  ) {
+    final w = (160.0 * scale).clamp(130.0, size.width * 0.9);
+    final h = (96.0 * scale).clamp(76.0, size.height * 0.42);
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(center.dx, center.dy + 18),
+        width: w,
+        height: h,
+      ),
+      const Radius.circular(14),
+    );
+    canvas.drawRRect(
+      rect,
+      Paint()..color = blueprint.floorPrimary.withValues(alpha: 0.45),
+    );
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..color = blueprint.accentColor.withValues(alpha: 0.4)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
   }
-}
 
-class _RolePalette {
-  final Color torsoPrimary;
-  final Color torsoAccent;
-  final Color collarColor;
-  final Color sleeveColor;
-  final Color pantsColor;
-  final Color shoeColor;
-  final bool hasWhiteSocks;
-  final bool hasWhiteSole;
-  final Color skinHighlight;
-  final Color skinShadow;
-  final Color hairOrHatColor;
+  void _draw3DLootItem(
+    Canvas canvas,
+    Offset center,
+    double scale,
+    Color color,
+  ) {
+    final r = 13.0 * scale;
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: center.translate(0, 8 * scale),
+        width: r * 1.8,
+        height: r * 0.65,
+      ),
+      Paint()..color = Colors.black.withValues(alpha: 0.35),
+    );
+    final gem = Path()
+      ..moveTo(center.dx, center.dy - r)
+      ..lineTo(center.dx + r * 0.9, center.dy)
+      ..lineTo(center.dx, center.dy + r * 0.85)
+      ..lineTo(center.dx - r * 0.9, center.dy)
+      ..close();
+    canvas.drawPath(gem, Paint()..color = color);
+    canvas.drawPath(
+      gem,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.72)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
 
-  const _RolePalette({
-    required this.torsoPrimary,
-    required this.torsoAccent,
-    required this.collarColor,
-    required this.sleeveColor,
-    required this.pantsColor,
-    required this.shoeColor,
-    required this.hasWhiteSocks,
-    required this.hasWhiteSole,
-    required this.skinHighlight,
-    required this.skinShadow,
-    required this.hairOrHatColor,
-  });
+  void _draw3DExitPad(Canvas canvas, Offset center, double scale) {
+    final pad = Rect.fromCenter(
+      center: center,
+      width: 62.0 * scale,
+      height: 26.0 * scale,
+    );
+    canvas.drawOval(
+      pad,
+      Paint()..color = const Color(0xFF10B981).withValues(alpha: 0.38),
+    );
+    canvas.drawOval(
+      pad,
+      Paint()
+        ..color = const Color(0xFF34D399)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4,
+    );
+  }
+
+  void _draw3DDiplomaCard(Canvas canvas, Offset center, double scale) {
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: center,
+        width: 76.0 * scale,
+        height: 46.0 * scale,
+      ),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(rect, Paint()..color = const Color(0xFFFEF3C7));
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..color = const Color(0xFFD97706)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _RobberyBob3DScenePainter oldDelegate) {
+    return oldDelegate.snapshot != snapshot ||
+        oldDelegate.blueprint != blueprint ||
+        oldDelegate.meshes != meshes ||
+        oldDelegate.camera != camera ||
+        oldDelegate.faceToFaceMode != faceToFaceMode ||
+        oldDelegate.grabPulse != grabPulse ||
+        oldDelegate.talkPulse != talkPulse;
+  }
 }
