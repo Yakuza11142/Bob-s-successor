@@ -26,6 +26,8 @@ class ChapterBlueprint {
     required this.accentColor,
     required this.activeLayers,
   });
+
+  bool get hasThiefCollegeArc => hasProfessorVaneDiplomaScene;
 }
 
 class ChapterCatalog {
@@ -150,4 +152,6 @@ class ChapterCatalog {
     final safeIdx = (chapter - 1).clamp(0, allChapters.length - 1);
     return allChapters[safeIdx];
   }
+
+  static ChapterBlueprint blueprintFor(int chapter) => forChapter(chapter);
 }
