@@ -5,34 +5,71 @@ import '../campaign/chapter_catalog.dart';
 import 'character_3d_painter.dart';
 import 'scene_meshes.dart';
 
-class PureCodeSceneCanvas extends StatelessWidget {
+class PureCodeSceneCanvas extends StatefulWidget {
   final LevelSnapshot snapshot;
   final PureCodeCamera camera;
   final bool faceToFaceMode;
+  final double grabPulse;
+  final double talkPulse;
 
   const PureCodeSceneCanvas({
     super.key,
     required this.snapshot,
     required this.camera,
     this.faceToFaceMode = false,
+    this.grabPulse = 0.0,
+    this.talkPulse = 0.0,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final blueprint = ChapterCatalog.forChapter(snapshot.chapter);
-    final meshes = faceToFaceMode
-        ? SceneMeshBuilder.buildFaceToFaceStageMeshes(snapshot.preMissionLine)
-        : SceneMeshBuilder.buildWorldMeshes(snapshot);
+  State<PureCodeSceneCanvas> createState() => _PureCodeSceneCanvasState();
+}
 
-    return CustomPaint(
-      painter: _RobberyBob3DScenePainter(
-        snapshot: snapshot,
-        blueprint: blueprint,
-        meshes: meshes,
-        camera: camera,
-        faceToFaceMode: faceToFaceMode,
-      ),
-      child: const SizedBox.expand(),
+class _PureCodeSceneCanvasState extends State<PureCodeSceneCanvas>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _loopController;
+
+  @override
+  void initState() {
+    super.initState();
+    _loopController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 12),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _loopController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final safe = widget.snapshot.sanitize();
+    final blueprint = ChapterCatalog.blueprintFor(safe.chapter);
+    final meshes = widget.faceToFaceMode
+        ? SceneMeshBuilder.buildFaceToFaceStageMeshes(safe.preMissionLine)
+        : SceneMeshBuilder.buildWorldMeshes(safe);
+
+    return AnimatedBuilder(
+      animation: _loopController,
+      builder: (context, _) {
+        final animTime = _loopController.value * 12.0 * math.pi;
+        return CustomPaint(
+          painter: _RobberyBob3DScenePainter(
+            snapshot: safe,
+            blueprint: blueprint,
+            meshes: meshes,
+            camera: widget.camera,
+            faceToFaceMode: widget.faceToFaceMode,
+            grabPulse: widget.grabPulse,
+            talkPulse: widget.talkPulse,
+            animTime: animTime,
+          ),
+          child: const SizedBox.expand(),
+        );
+      },
     );
   }
 }
@@ -43,6 +80,9 @@ class _RobberyBob3DScenePainter extends CustomPainter {
   final List<ProceduralMesh> meshes;
   final PureCodeCamera camera;
   final bool faceToFaceMode;
+  final double grabPulse;
+  final double talkPulse;
+  final double animTime;
 
   _RobberyBob3DScenePainter({
     required this.snapshot,
@@ -50,10 +90,15 @@ class _RobberyBob3DScenePainter extends CustomPainter {
     required this.meshes,
     required this.camera,
     required this.faceToFaceMode,
+    required this.grabPulse,
+    required this.talkPulse,
+    required this.animTime,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+
     if (faceToFaceMode) {
       _paintFaceToFaceInteriorStage(canvas, size);
       return;
@@ -71,7 +116,8 @@ class _RobberyBob3DScenePainter extends CustomPainter {
 
     projectedEntries.sort((a, b) => b.pt.depth.compareTo(a.pt.depth));
 
-    for (final entry in projectedEntries) {
+    for (int i = 0; i < projectedEntries.length; i++) {
+      final entry = projectedEntries[i];
       final mesh = entry.mesh;
       final pt = entry.pt;
       final depthScale =
@@ -87,23 +133,45 @@ class _RobberyBob3DScenePainter extends CustomPainter {
         _draw3DLootItem(canvas, Offset(pt.sx, pt.sy), depthScale, mesh.color);
       } else {
         final role = Character3DRenderer.resolveRole(mesh.kind);
-        final isGuard = role == CharacterVisualRole.securityGuard ||
-            role == CharacterVisualRole.fastAgent;
+        final isBob = role == CharacterVisualRole.bob;
+        final isEnemy = role == CharacterVisualRole.securityGuard ||
+            role == CharacterVisualRole.fastAgent ||
+            role == CharacterVisualRole.heavyGuard ||
+            role == CharacterVisualRole.guardDog ||
+            role == CharacterVisualRole.securityDrone;
 
-        if (isGuard) {
-          canvas.drawCircle(
-            Offset(pt.sx, pt.sy + 6 * depthScale),
-            46 * depthScale,
+        final dxFromCamera = mesh.position.x - camera.position.x;
+        final patrolWave = math.sin(animTime * 0.5 + i * 1.4);
+        final facingRight = isBob
+            ? (dxFromCamera >= -0.05)
+            : (dxFromCamera.abs() > 0.15 ? dxFromCamera >= 0 : patrolWave >= 0);
+
+        final walkPhase = animTime * (isBob ? 1.65 : 1.35) + i * 1.15;
+        final autoGrab = isBob
+            ? (grabPulse > 0.0
+                ? grabPulse
+                : (snapshot.baggedCount > 0
+                    ? math.max(0.0, math.sin(animTime * 0.7)) * 0.35
+                    : 0.0))
+            : 0.0;
+
+        if (isEnemy) {
+          canvas.drawOval(
+            Rect.fromCenter(
+              center: Offset(pt.sx, pt.sy + 6 * depthScale),
+              width: 96 * depthScale,
+              height: 44 * depthScale,
+            ),
             Paint()
               ..shader = RadialGradient(
                 colors: [
-                  const Color(0xFFFACC15).withValues(alpha: 0.28),
+                  const Color(0xFFFACC15).withValues(alpha: 0.30),
                   const Color(0xFFFACC15).withValues(alpha: 0.0),
                 ],
               ).createShader(
                 Rect.fromCircle(
                   center: Offset(pt.sx, pt.sy + 6 * depthScale),
-                  radius: 46 * depthScale,
+                  radius: 48 * depthScale,
                 ),
               ),
           );
@@ -114,9 +182,13 @@ class _RobberyBob3DScenePainter extends CustomPainter {
           baseCenter: Offset(pt.sx, pt.sy),
           scale: depthScale.clamp(0.72, 1.55),
           role: role,
-          facingRight: true,
-          showNameTag: role == CharacterVisualRole.bob,
-          nameTagText: role == CharacterVisualRole.bob ? 'Bob' : '',
+          facingRight: facingRight,
+          yawAngle: dxFromCamera * 0.08,
+          walkPhase: walkPhase,
+          grabAmount: autoGrab,
+          talkAmount: isBob ? talkPulse : 0.0,
+          showNameTag: isBob,
+          nameTagText: isBob ? 'Bob' : '',
         );
       }
     }
@@ -244,19 +316,22 @@ class _RobberyBob3DScenePainter extends CustomPainter {
         ..strokeWidth = 2.0,
     );
 
-    final leftRole =
-        Character3DRenderer.resolveRole(snapshot.preMissionLine.speakerName);
-    final rightRole =
-        Character3DRenderer.resolveRole(snapshot.preMissionLine.partnerName);
+    final rightRole = Character3DRenderer.resolveRole(
+      blueprint.leadScientistOrPartner,
+    );
+
+    final activeTalk = talkPulse > 0.0 ? talkPulse : 0.75;
 
     Character3DRenderer.paintCharacter3D(
       canvas: canvas,
       baseCenter: Offset(leftX, stageY),
       scale: 1.5,
-      role: leftRole,
+      role: CharacterVisualRole.bob,
       facingRight: true,
+      walkPhase: animTime * 0.55,
+      talkAmount: activeTalk,
       showNameTag: true,
-      nameTagText: snapshot.preMissionLine.speakerName,
+      nameTagText: 'Bob',
     );
 
     Character3DRenderer.paintCharacter3D(
@@ -265,8 +340,10 @@ class _RobberyBob3DScenePainter extends CustomPainter {
       scale: 1.5,
       role: rightRole,
       facingRight: false,
+      walkPhase: animTime * 0.5 + 1.2,
+      talkAmount: activeTalk * 0.65,
       showNameTag: true,
-      nameTagText: snapshot.preMissionLine.partnerName,
+      nameTagText: blueprint.leadScientistOrPartner,
     );
   }
 
@@ -278,22 +355,31 @@ class _RobberyBob3DScenePainter extends CustomPainter {
   ) {
     final w = (160.0 * scale).clamp(130.0, size.width * 0.9);
     final h = (96.0 * scale).clamp(76.0, size.height * 0.42);
-    final rect = RRect.fromRectAndRadius(
+    final depthDy = 10.0 * scale;
+    final topRect = RRect.fromRectAndRadius(
       Rect.fromCenter(
-        center: Offset(center.dx, center.dy + 18),
+        center: Offset(center.dx, center.dy + 14 * scale),
         width: w,
         height: h,
       ),
       const Radius.circular(14),
     );
-    canvas.drawRRect(
-      rect,
-      Paint()..color = blueprint.floorPrimary.withValues(alpha: 0.45),
+    final botRect = RRect.fromRectAndRadius(
+      topRect.outerRect.translate(0, depthDy),
+      const Radius.circular(14),
     );
     canvas.drawRRect(
-      rect,
+      botRect,
+      Paint()..color = blueprint.floorSecondary.withValues(alpha: 0.65),
+    );
+    canvas.drawRRect(
+      topRect,
+      Paint()..color = blueprint.floorPrimary.withValues(alpha: 0.52),
+    );
+    canvas.drawRRect(
+      topRect,
       Paint()
-        ..color = blueprint.accentColor.withValues(alpha: 0.4)
+        ..color = blueprint.accentColor.withValues(alpha: 0.45)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.6,
     );
@@ -305,51 +391,81 @@ class _RobberyBob3DScenePainter extends CustomPainter {
     double scale,
     Color color,
   ) {
-    final r = 13.0 * scale;
+    final bobOffset = math.sin(animTime * 1.4) * 3.0 * scale;
+    final r = 13.5 * scale;
     canvas.drawOval(
       Rect.fromCenter(
-        center: center.translate(0, 8 * scale),
-        width: r * 1.8,
-        height: r * 0.65,
+        center: center.translate(0, 9 * scale),
+        width: r * 1.9,
+        height: r * 0.7,
       ),
-      Paint()..color = Colors.black.withValues(alpha: 0.35),
+      Paint()..color = Colors.black.withValues(alpha: 0.36),
     );
-    final gem = Path()
-      ..moveTo(center.dx, center.dy - r)
-      ..lineTo(center.dx + r * 0.9, center.dy)
-      ..lineTo(center.dx, center.dy + r * 0.85)
-      ..lineTo(center.dx - r * 0.9, center.dy)
+
+    final c = center.translate(0, bobOffset);
+    final leftFacet = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..lineTo(c.dx - r * 0.95, c.dy - r * 0.1)
+      ..lineTo(c.dx, c.dy + r * 0.9)
       ..close();
-    canvas.drawPath(gem, Paint()..color = color);
+    final rightFacet = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..lineTo(c.dx + r * 0.95, c.dy - r * 0.1)
+      ..lineTo(c.dx, c.dy + r * 0.9)
+      ..close();
+
     canvas.drawPath(
-      gem,
+      leftFacet,
+      Paint()..color = color.withValues(alpha: 0.78),
+    );
+    canvas.drawPath(rightFacet, Paint()..color = color);
+    canvas.drawPath(
+      rightFacet,
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.72)
+        ..color = Colors.white.withValues(alpha: 0.75)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
+        ..strokeWidth = 1.4,
     );
   }
 
   void _draw3DExitPad(Canvas canvas, Offset center, double scale) {
-    final pad = Rect.fromCenter(
+    final pulse = 1.0 + 0.06 * math.sin(animTime * 1.6);
+    final outer = Rect.fromCenter(
       center: center,
-      width: 62.0 * scale,
-      height: 26.0 * scale,
+      width: 66.0 * scale * pulse,
+      height: 28.0 * scale * pulse,
+    );
+    final inner = Rect.fromCenter(
+      center: center.translate(0, -3.5 * scale),
+      width: 52.0 * scale * pulse,
+      height: 21.0 * scale * pulse,
     );
     canvas.drawOval(
-      pad,
-      Paint()..color = const Color(0xFF10B981).withValues(alpha: 0.38),
+      outer,
+      Paint()..color = const Color(0xFF065F46).withValues(alpha: 0.55),
     );
     canvas.drawOval(
-      pad,
+      inner,
+      Paint()..color = const Color(0xFF10B981).withValues(alpha: 0.42),
+    );
+    canvas.drawOval(
+      inner,
       Paint()
         ..color = const Color(0xFF34D399)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4,
+        ..strokeWidth = 2.2,
     );
   }
 
   void _draw3DDiplomaCard(Canvas canvas, Offset center, double scale) {
+    final shadowRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: center.translate(3 * scale, 4 * scale),
+        width: 76.0 * scale,
+        height: 46.0 * scale,
+      ),
+      const Radius.circular(6),
+    );
     final rect = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: center,
@@ -357,6 +473,10 @@ class _RobberyBob3DScenePainter extends CustomPainter {
         height: 46.0 * scale,
       ),
       const Radius.circular(6),
+    );
+    canvas.drawRRect(
+      shadowRect,
+      Paint()..color = Colors.black.withValues(alpha: 0.35),
     );
     canvas.drawRRect(rect, Paint()..color = const Color(0xFFFEF3C7));
     canvas.drawRRect(
@@ -374,6 +494,9 @@ class _RobberyBob3DScenePainter extends CustomPainter {
         oldDelegate.blueprint != blueprint ||
         oldDelegate.meshes != meshes ||
         oldDelegate.camera != camera ||
-        oldDelegate.faceToFaceMode != faceToFaceMode;
+        oldDelegate.faceToFaceMode != faceToFaceMode ||
+        oldDelegate.grabPulse != grabPulse ||
+        oldDelegate.talkPulse != talkPulse ||
+        oldDelegate.animTime != animTime;
   }
 }
